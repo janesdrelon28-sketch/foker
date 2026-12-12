@@ -1,0 +1,16 @@
+{
+  "name": "barkada-poker",
+  "version": "1.0.0",
+  "description": "Texas Hold'em for friends with a buy-in ledger",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "ws": "^8.23.2"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
