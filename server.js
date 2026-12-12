@@ -415,8 +415,9 @@ const server = http.createServer((req, res) => {
   let u = decodeURIComponent(req.url.split('?')[0]);
   if (u === '/health') { res.end('ok'); return; }
   if (u === '/' || /^\/t\/[A-Z0-9]+$/i.test(u)) u = '/index.html';
-  const f = path.join(__dirname, 'public', path.normalize(u).replace(/^(\.\.[/\\])+/, ''));
-  if (!f.startsWith(path.join(__dirname, 'public'))) { res.writeHead(403); res.end(); return; }
+  const ALLOWED = new Set(['/index.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png']);
+  if (!ALLOWED.has(u)) { res.writeHead(404); res.end('Not found'); return; }
+  const f = path.join(__dirname, u.slice(1));
   fs.readFile(f, (e, data) => {
     if (e) { res.writeHead(404); res.end('Not found'); return; }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });

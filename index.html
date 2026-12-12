@@ -116,6 +116,45 @@ input:focus,select:focus{border-color:#7fd6a3}
 .strad{min-height:46px;border-radius:12px;font-weight:800;font-size:14px;background:var(--panel);border:1px solid var(--line);width:100%;margin-bottom:8px;display:flex;align-items:center;justify-content:center;gap:8px}
 .strad.on{background:var(--gold);color:#1b1404;border-color:var(--gold)}
 .mine .bank{font-size:12px;color:#c7b3ff;font-weight:700}
+@keyframes dealIn{from{opacity:0;transform:translateY(-55px) scale(.5) rotate(-10deg)}to{opacity:1;transform:none}}
+@keyframes flipIn{from{opacity:0;transform:perspective(500px) rotateY(88deg)}to{opacity:1;transform:none}}
+.c.deal{animation:dealIn .4s cubic-bezier(.2,.85,.3,1.25) both}
+.c.flip{animation:flipIn .5s ease-out both}
+.hole .c.deal:nth-child(2){animation-delay:.09s}
+.board .c.flip:nth-child(2){animation-delay:.07s}.board .c.flip:nth-child(3){animation-delay:.14s}
+.hole{position:relative;display:flex;gap:6px}
+.hole .cover{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:6px;background:var(--panel);border:1.5px solid var(--line);border-radius:10px;font-weight:800;font-size:13px;color:var(--mut);user-select:none;-webkit-user-select:none;touch-action:none;cursor:pointer}
+.hole.peek.show .cover{display:none}
+.peektgl{background:none;border:0;color:var(--mut);font-size:12px;font-weight:700;padding:3px 0;cursor:pointer}
+.chatbtn{background:var(--panel);border:1px solid var(--line);width:40px;height:36px;border-radius:10px;display:grid;place-items:center;position:relative;font-size:17px}
+.chatbtn i{position:absolute;top:-4px;right:-4px;background:var(--red);border-radius:999px;font-style:normal;font-size:11px;font-weight:800;min-width:18px;height:18px;display:grid;place-items:center;padding:0 4px}
+.chatwrap{position:fixed;inset:0;background:rgba(20,5,10,.5);z-index:30;display:flex;align-items:flex-end;justify-content:center}
+.chatwrap>div{background:var(--card);width:min(560px,100%);border-radius:22px 22px 0 0;max-height:82vh;display:flex;flex-direction:column}
+.chathead{display:flex;align-items:center;padding:12px 16px 4px}.chathead h3{margin:0;font-size:18px}.chathead button{margin-left:auto;font-size:26px;line-height:1;color:var(--mut);width:40px;height:40px}
+.msgs{flex:1;overflow:auto;padding:8px 16px;display:flex;flex-direction:column;gap:6px;min-height:130px}
+.msg{font-size:14px;line-height:1.35;word-break:break-word}.msg b{color:var(--gold);font-weight:800;margin-right:5px}
+.msg.me{text-align:right}.msg.me b{color:#7fd6a3}
+.emojirow{display:flex;gap:6px;padding:4px 12px 2px;overflow-x:auto;scrollbar-width:none}
+.emojirow button{font-size:22px;background:#0f1a14;border:1px solid var(--line);border-radius:12px;min-width:46px;height:46px;flex:none}
+.chatin{display:flex;gap:8px;padding:8px 12px calc(12px + env(safe-area-inset-bottom))}
+.chatin input{flex:1;font-size:16px;padding:12px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);outline:none}
+.chatin input:focus{border-color:var(--red)}
+.chatin button{min-width:66px;border-radius:12px;background:var(--red);color:#fff;font-weight:800}
+.floatimo{position:fixed;z-index:1600;pointer-events:none;animation:floatup 1.5s ease-out forwards;will-change:transform,opacity}
+@keyframes floatup{0%{opacity:0;transform:translate(-50%,0) scale(.4)}15%{opacity:1;transform:translate(-50%,-8px) scale(1.25)}100%{opacity:0;transform:translate(-50%,-95px) scale(1)}}
+@media (orientation:landscape) and (max-height:560px){
+ .app{max-width:100%}
+ header.top{padding-top:calc(4px + env(safe-area-inset-top));padding-bottom:4px}
+ .felt{inset:4% 5% 5%}
+ .seat{width:70px}.seat .nm{font-size:11px}.seat .st{font-size:12px}
+ .c{width:30px;height:42px}.c .r{font-size:14px}.c .s{font-size:12px}
+ .c.lg{width:44px;height:62px}.c.lg .r{font-size:20px}.c.lg .s{font-size:17px}
+ .dock{padding:4px 10px calc(5px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(13,23,18,.9) 45%)}
+ .mine{margin-bottom:4px;gap:8px}.mine .info b{font-size:17px}
+ .b{min-height:44px;font-size:15px}
+ .raisebox{padding:8px}.raisebox .amt{font-size:20px}.presets{margin:6px 0}
+ .cartbar,.note{font-size:13px}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -131,6 +170,9 @@ const SUIT={s:'♠',h:'♥',d:'♦',c:'♣'};
 const card=(c,cls='')=>c?`<div class="c ${cls} ${'hd'.includes(c[1])?'red':''}"><span class="r">${c[0]==='T'?'10':c[0]}</span><span class="s">${SUIT[c[1]]}</span></div>`:`<div class="c back ${cls}"></div>`;
 const app=$('#app');
 let ws=null,S=null,code=null,skew=0,raiseOpen=false,raiseTo=0,sheet=null,sheetTab='ledger',retry=0,lastTurnKey='',wantName='',fxAllInAt=0,fxWinNo=0;
+let chatOpen=false,unread=0,lastChatId=0,chatInit=false,animHand=0,animBoardLen=0,animRevealNo=0;
+let peekMode=false;try{peekMode=localStorage.getItem('bp_peek')==='1'}catch(e){}
+const EMOJIS=['😂','💀','🔥','🤡','😭','👀','🫡','🐟','💸','😤','🙏','🤑'];
 const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 
 function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2800)}
@@ -152,6 +194,39 @@ function seatXY(i){const w=document.querySelector('.tablewrap');if(!w)return nul
 function runFx(){const h=S.hand;
  if(h&&h.lastAction&&/ALL IN/.test(h.lastAction.text)&&h.lastAction.at>fxAllInAt){fxAllInAt=h.lastAction.at;const xy=seatXY(h.lastAction.seat);if(xy){burst(xy.x,xy.y,['#e2483d','#f2c14e','#fff','#ff8a3d'],48,13);shakeTable();flash('#e2483d')}}
  if(!h&&S.last&&S.last.no!==fxWinNo){fxWinNo=S.last.no;const ws=[];S.last.pots.forEach(p=>p.winners.forEach(w=>{const si=S.seats.findIndex(x=>x&&x.pid===w.pid);if(si>=0&&!ws.includes(si))ws.push(si)}));ws.forEach(si=>{const xy=seatXY(si);if(xy){rain(xy.x,xy.y,32);burst(xy.x,xy.y,['#f2c14e','#ffe08a','#fff'],42,11)}});if(ws.length){shakeTable();flash('#f2c14e')}}}
+function floatEmoji(txt,x,y){const el=document.createElement('div');el.className='floatimo';el.textContent=txt;el.style.left=x+'px';el.style.top=y+'px';el.style.fontSize=(txt.length<=2?40:26)+'px';document.body.appendChild(el);setTimeout(()=>el.remove(),1600)}
+function runChatFx(){
+ if(!S.chat||!S.chat.length)return;
+ const maxId=S.chat[S.chat.length-1].id;
+ if(!chatInit){chatInit=true;lastChatId=maxId;return;}
+ for(const c of S.chat){if(c.id<=lastChatId)continue;
+  const isEmoji=c.text.length<=10 && !/[A-Za-z0-9]/.test(c.text);
+  if(isEmoji){const si=S.seats.findIndex(x=>x&&x.pid===c.pid);let xy=si>=0?seatXY(si):null;if(!xy)xy={x:innerWidth/2,y:innerHeight*0.62};floatEmoji(c.text,xy.x,xy.y);}
+  if(!chatOpen && c.pid!==(S.you&&S.you.pid))unread++;
+ }
+ lastChatId=maxId;
+}
+function chatHTML(){
+ const mine=S.you&&S.you.pid;
+ const msgs=(S.chat||[]).map(c=>`<div class="msg ${c.pid===mine?'me':''}"><b>${esc(c.name)}</b>${esc(c.text)}</div>`).join('')||'<div class="small" style="margin:auto;color:var(--mut)">No messages yet. Talk some trash 🔥</div>';
+ return `<div class="chatwrap" id="chatwrap"><div>
+  <div class="chathead"><h3>Table chat</h3><button id="chatx" aria-label="Close">×</button></div>
+  <div class="msgs" id="msgs">${msgs}</div>
+  <div class="emojirow">${EMOJIS.map(e=>`<button data-emo="${e}">${e}</button>`).join('')}</div>
+  <div class="chatin"><input id="chatinput" maxlength="140" placeholder="Say something…" autocomplete="off"><button id="chatsend">Send</button></div>
+ </div></div>`;
+}
+function wireChat(){
+ const close=()=>{chatOpen=false;render()};
+ $('#chatx').onclick=close;
+ $('#chatwrap').onclick=e=>{if(e.target.id==='chatwrap')close()};
+ const inp=$('#chatinput');
+ const send=()=>{const v=inp.value.trim();if(!v)return;ws&&ws.readyState===1&&ws.send(JSON.stringify({type:'chat',text:v}));inp.value='';inp.focus()};
+ $('#chatsend').onclick=send;
+ inp.onkeydown=e=>{if(e.key==='Enter')send()};
+ document.querySelectorAll('[data-emo]').forEach(b=>b.onclick=()=>{ws&&ws.readyState===1&&ws.send(JSON.stringify({type:'chat',text:b.dataset.emo}))});
+ const m=$('#msgs');if(m)m.scrollTop=m.scrollHeight;
+}
 
 
 /* ---------- connection ---------- */
@@ -208,6 +283,11 @@ function render(){
  const vis=i=>(i-base+10)%10;
  const lastRev=!h&&S.last?S.last.reveal:{};
  const winSeats=new Set();if(!h&&S.last)S.last.pots.forEach(p=>p.winners.forEach(w=>{const s=S.seats.findIndex(x=>x&&x.pid===w.pid);if(s>=0)winSeats.add(s)}));
+ let dealNow=false;
+ if(h&&h.no!==animHand){animHand=h.no;animBoardLen=0;dealNow=true;}
+ const boardFrom=h?animBoardLen:0;if(h)animBoardLen=h.board.length;
+ let revealNow=false;
+ if(!h&&S.last&&S.last.no!==animRevealNo){animRevealNo=S.last.no;revealNow=true;}
  let seats='',extras='';
  for(let i=0;i<10;i++){
   const s=S.seats[i],p=seatPos(vis(i));
@@ -215,8 +295,8 @@ function render(){
   const me=s.pid===y.pid,turn=h&&h.toAct===i;
   let cards='';
   if(me&&y.cards)cards='';
-  else if(lastRev[i])cards=lastRev[i].cards.map(c=>card(c,'sm')).join('');
-  else if(s.hasCards)cards=card(null,'sm')+card(null,'sm');
+  else if(lastRev[i])cards=lastRev[i].cards.map(c=>card(c,'sm'+(revealNow?' flip':''))).join('');
+  else if(s.hasCards)cards=card(null,'sm'+(dealNow?' deal':''))+card(null,'sm'+(dealNow?' deal':''));
   const tag=s.allin?'All in':s.folded?'Folded':s.sittingOut?'Away':!s.connected?'Offline':s.leaving?'Leaving':lastRev[i]?esc(lastRev[i].hand):'';
   const la=h&&h.lastAction&&h.lastAction.seat===i&&Date.now()+skew-h.lastAction.at<2500?`<div class="act">${esc(h.lastAction.text)}</div>`:'';
   seats+=`<div class="seat ${me?'me':''} ${turn?'turn':''} ${s.folded?'folded':''}" style="left:${p.x}%;top:${p.y}%">${la}<div class="cards">${cards}</div><div class="box" ${winSeats.has(i)?'style="border-color:var(--gold)"':''}>${s.straddle?'<div class="sbadge">S</div>':''}<div class="nm">${s.host?'★ ':''}${esc(s.name)}</div><div class="st">${peso(s.stack)}</div>${tag?`<div class="tag">${tag}</div>`:''}${turn&&h&&h.bankActive?'<div class="banktag">⏳ TIME BANK</div>':''}${turn?'<div class="bar" id="tbar"></div>':''}</div></div>`;
@@ -225,23 +305,24 @@ function render(){
   if(h&&h.dealer===i){const dx=50+(p.x-50)*.74+(p.x<50?4:-4),dy=46+(p.y-46)*.74;extras+=`<div class="btnD" style="left:${dx}%;top:${dy}%">D</div>`}
  }
  let center='';
- if(h){center=`<div class="board">${h.board.map(c=>card(c)).join('')}</div><div class="pot">Pot ${peso(h.pot)}</div>`}
+ if(h){center=`<div class="board">${h.board.map((c,bi)=>card(c,bi>=boardFrom?'flip':'')).join('')}</div><div class="pot">Pot ${peso(h.pot)}</div>`}
  else if(S.last){const best=new Set(Object.values(S.last.reveal).flatMap(r=>[]));center=`<div class="board">${S.last.board.map(c=>card(c)).join('')}</div><div class="banner">${S.last.pots.map(p=>`<div><b>${p.winners.map(w=>esc(w.name)).join(' & ')}</b> won ${peso(p.amount)}${p.winners[0].hand?` · ${esc(p.winners[0].hand)}`:''}</div>`).join('')}</div>`}
  else{const seated=S.seats.filter(Boolean).filter(s=>s.stack>0).length;center=`<div class="banner">${S.paused?'Game paused by host':seated<2?'Waiting for players… share the code <b>'+S.code+'</b>':'Starting…'}</div>`}
  if(S.paused&&h)center+=`<div class="small">Pausing after this hand</div>`;
  const pendN=S.pending.length;
- app.innerHTML=`<div class="top"><div class="brand">foker su is <span>gal</span></div><button class="code" id="share">${S.code} · Invite</button><button class="menu" id="menu" aria-label="Menu"><svg width="18" height="14" viewBox="0 0 18 14"><path d="M0 1h18M0 7h18M0 13h18" stroke="#f5f1e8" stroke-width="2"/></svg>${pendN?`<i>${pendN}</i>`:''}</button></div>
+ app.innerHTML=`<div class="top"><div class="brand">foker su is <span>gal</span></div><button class="code" id="share">${S.code} · Invite</button><button class="chatbtn" id="chatbtn" aria-label="Chat">💬${unread?`<i>${unread>9?'9+':unread}</i>`:''}</button><button class="menu" id="menu" aria-label="Menu"><svg width="18" height="14" viewBox="0 0 18 14"><path d="M0 1h18M0 7h18M0 13h18" stroke="#f5f1e8" stroke-width="2"/></svg>${pendN?`<i>${pendN}</i>`:''}</button></div>
  <div class="tablewrap"><div class="felt"></div><div class="center">${center}</div>${seats}${extras}</div>
- <div class="dock">${dock()}</div>${sheet?sheetHTML():''}`;
+ <div class="dock">${dock(dealNow)}</div>${sheet?sheetHTML():''}${chatOpen?chatHTML():''}`;
  wire();
  // turn alert
  const key=h&&y.turn?h.no+'-'+h.street+'-'+h.toAct+'-'+h.currentBet:'';if(key&&key!==lastTurnKey)beep();lastTurnKey=key;
  try{runFx()}catch(e){}
 }
-function dock(){
+function dock(dealNow){
  const y=S.you,h=S.hand;
  if(y.seat<0)return `<div class="note">Tap an open seat to sit down. Min buy-in ${peso(S.settings.minBuyIn)} · Blinds ${peso(S.settings.sb)}/${peso(S.settings.bb)}</div>`;
- let mine=`<div class="mine">${y.cards?y.cards.map(c=>card(c,'lg')).join(''):''}<div class="info"><div class="hn">${esc(y.name)}${h?` · Hand #${h.no}`:''}</div><b>${peso(y.stack)}</b>${S.settings.timeBankSec?`<div class="bank">⏳ Time bank ${y.bank}s</div>`:''}${y.approvedPending?`<div class="small">+${peso(y.approvedPending)} after this hand</div>`:''}${y.pendingBuyIn?`<div class="small">Buy-in of ${peso(y.pendingBuyIn)} waiting for host</div>`:''}</div></div>`;
+ const holeCards=y.cards?`<div class="hole ${peekMode?'peek':''}" id="myhole">${y.cards.map(c=>card(c,'lg'+(dealNow?' deal':''))).join('')}${peekMode?'<div class="cover">👀 Hold to peek</div>':''}</div>`:'';
+ let mine=`<div class="mine">${holeCards}<div class="info"><div class="hn">${esc(y.name)}${h?` · Hand #${h.no}`:''}</div><b>${peso(y.stack)}</b>${S.settings.timeBankSec?`<div class="bank">⏳ Time bank ${y.bank}s</div>`:''}${y.approvedPending?`<div class="small">+${peso(y.approvedPending)} after this hand</div>`:''}${y.pendingBuyIn?`<div class="small">Buy-in of ${peso(y.pendingBuyIn)} waiting for host</div>`:''}<button class="peektgl" id="peektgl">👁 Peek mode: ${peekMode?'on':'off'}</button></div></div>`;
  const strad=(S.settings.allowStraddle&&y.stack>0)?`<button class="strad ${y.straddleNext?'on':''}" id="strad">${y.straddleNext?'✓ ':''}Straddle next hand · ${peso(S.settings.bb*2)}</button>`:'';
  if(y.turn){
   const t=y.turn;
@@ -273,7 +354,12 @@ function wire(){
  const rb=$('#rebuy');if(rb)rb.onclick=()=>buyinSheet(null);
  const bk=$('#back');if(bk)bk.onclick=()=>send({type:'sitout',on:false});
  const st=$('#strad');if(st)st.onclick=()=>send({type:'straddle',on:!S.you.straddleNext});
+ const cb=$('#chatbtn');if(cb)cb.onclick=()=>{chatOpen=true;unread=0;render()};
+ const pt=$('#peektgl');if(pt)pt.onclick=()=>{peekMode=!peekMode;try{localStorage.setItem('bp_peek',peekMode?'1':'0')}catch(e){}render()};
+ const hole=$('#myhole');if(hole&&peekMode){const show=()=>hole.classList.add('show'),hide=()=>hole.classList.remove('show');hole.addEventListener('pointerdown',e=>{e.preventDefault();show()});hole.addEventListener('pointerup',hide);hole.addEventListener('pointerleave',hide);hole.addEventListener('pointercancel',hide)}
  if(sheet)wireSheet();
+ if(chatOpen)wireChat();
+ try{runChatFx()}catch(e){}
  clearInterval(tick);
  if(S.hand&&S.hand.toAct>=0){const upd=()=>{const b=$('#tbar');if(!b)return;const bank=S.hand.bankActive;const denom=(bank?(S.settings.timeBankSec||30):S.settings.turnSec)*1000;const left=S.hand.turnEnds-(Date.now()+skew);b.style.transform=`scaleX(${Math.max(0,Math.min(1,left/denom))})`;b.classList.toggle('bank',!!bank);if(!bank)b.style.background=left<8000?'#e2483d':'#f2c14e'};upd();tick=setInterval(upd,200)}
 }
