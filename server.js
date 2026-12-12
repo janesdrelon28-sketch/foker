@@ -76,7 +76,7 @@ function createTable(settings) {
     seats: Array(MAX_SEATS).fill(null),
     players: new Map(), // pid -> player
     ledger: [], hand: null, dealer: -1, handNo: 0, paused: false, ended: false, settlement: null,
-    lastResult: null, timers: {}, created: now(), touched: now(), log: [],
+    lastResult: null, timers: {}, created: now(), touched: now(), log: [], chat: [], chatSeq: 0,
   };
   if (t.settings.bb < t.settings.sb) t.settings.bb = t.settings.sb * 2;
   tables.set(t.code, t);
@@ -401,7 +401,7 @@ function viewFor(t, me) {
     type: 'state', now: now(), code: t.code, settings: t.settings, seats, hand, you, paused: t.paused, ended: t.ended,
     last: t.lastResult ? { ...t.lastResult, reveal: Object.fromEntries(Object.entries(t.lastResult.reveal).map(([pid, r]) => [seatOf(t, pid), { ...r, name: t.players.get(pid).name }])) } : null,
     pending: me === t.hostId ? pend : [], results: rows, settlement: t.ended ? t.settlement : settle(rows),
-    ledger: t.ledger.slice(-80), log: t.log.slice(-25), hostName: t.players.get(t.hostId)?.name,
+    ledger: t.ledger.slice(-80), log: t.log.slice(-25), chat: t.chat.slice(-30), hostName: t.players.get(t.hostId)?.name,
   };
 }
 function broadcast(t) {
@@ -470,6 +470,15 @@ wss.on('connection', ws => {
       case 'act': e = act(t, p.pid, { type: m.action, amount: m.amount }); break;
       case 'sitout': p.sittingOut = !!m.on; if (!m.on) p.timeouts = 0; broadcast(t); if (!t.hand) startHand(t); break;
       case 'straddle': p.straddleNext = !!m.on; broadcast(t); break;
+      case 'chat': {
+        const n0 = now();
+        if (n0 - (p.lastChat || 0) < 350) break; p.lastChat = n0;
+        const txt = String(m.text || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 140);
+        if (!txt) break;
+        t.chat.push({ id: ++t.chatSeq, pid: p.pid, name: p.name, text: txt, t: n0 });
+        if (t.chat.length > 60) t.chat.shift();
+        broadcast(t); break;
+      }
       case 'leave': {
         const s = seatOf(t, p.pid); if (s < 0) break;
         if (t.hand && t.hand.inHand.includes(p.pid)) {
@@ -503,7 +512,7 @@ wss.on('connection', ws => {
   });
 });
 function newPlayer(t, name) {
-  const p = { pid: rid(6), token: rid(16), name: cleanName(name), stack: 0, totalBuyIn: 0, pendingBuyIn: 0, approvedPending: 0, cashedOut: null, sittingOut: false, connected: true, sockets: new Set(), timeouts: 0, seated: false, bank: t.settings.timeBankSec * 1000, straddleNext: false };
+  const p = { pid: rid(6), token: rid(16), name: cleanName(name), stack: 0, totalBuyIn: 0, pendingBuyIn: 0, approvedPending: 0, cashedOut: null, sittingOut: false, connected: true, sockets: new Set(), timeouts: 0, seated: false, bank: t.settings.timeBankSec * 1000, straddleNext: false, lastChat: 0 };
   t.players.set(p.pid, p); return p;
 }
 setInterval(() => { // keep connections alive; drop idle tables after 12h
