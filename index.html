@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Barkada Poker</title>
+<title>foker su is gal</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0d1712">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -104,11 +104,24 @@ input:focus,select:focus{border-color:#7fd6a3}
 .endscr{flex:1;overflow:auto;padding:16px}
 .endscr h1{font-size:30px;margin:6px 0 4px;letter-spacing:-.5px}
 @media (min-width:430px){.seat{width:90px}}@media (min-height:760px){.c{width:44px;height:62px}}
+#fx{position:fixed;inset:0;pointer-events:none;z-index:1500}
+#flash{position:fixed;inset:0;pointer-events:none;z-index:1400;opacity:0;background:radial-gradient(circle at 50% 42%,var(--fc,#fff),transparent 62%)}
+#flash.on{animation:fl .55s ease-out}
+@keyframes fl{0%{opacity:.5}100%{opacity:0}}
+@keyframes shk{10%,90%{transform:translateX(-2px)}20%,80%{transform:translateX(3px)}30%,50%,70%{transform:translateX(-6px)}40%,60%{transform:translateX(6px)}}
+.shake{animation:shk .5s both}
+.bar.bank{background:#9b6bff!important;box-shadow:0 0 10px #9b6bff}
+.sbadge{position:absolute;top:-9px;left:-7px;background:var(--gold);color:#1b1404;font-weight:900;font-size:11px;min-width:20px;height:20px;border-radius:10px;display:grid;place-items:center;padding:0 4px;box-shadow:0 1px 4px rgba(0,0,0,.45);z-index:3}
+.banktag{font-size:9.5px;font-weight:800;color:#c7b3ff;letter-spacing:.3px}
+.strad{min-height:46px;border-radius:12px;font-weight:800;font-size:14px;background:var(--panel);border:1px solid var(--line);width:100%;margin-bottom:8px;display:flex;align-items:center;justify-content:center;gap:8px}
+.strad.on{background:var(--gold);color:#1b1404;border-color:var(--gold)}
+.mine .bank{font-size:12px;color:#c7b3ff;font-weight:700}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
 <div id="app"></div>
+<div id="flash"></div><canvas id="fx"></canvas>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -117,12 +130,29 @@ const peso=n=>'₱'+Number(n||0).toLocaleString('en-PH');
 const SUIT={s:'♠',h:'♥',d:'♦',c:'♣'};
 const card=(c,cls='')=>c?`<div class="c ${cls} ${'hd'.includes(c[1])?'red':''}"><span class="r">${c[0]==='T'?'10':c[0]}</span><span class="s">${SUIT[c[1]]}</span></div>`:`<div class="c back ${cls}"></div>`;
 const app=$('#app');
-let ws=null,S=null,code=null,skew=0,raiseOpen=false,raiseTo=0,sheet=null,sheetTab='ledger',retry=0,lastTurnKey='',wantName='';
+let ws=null,S=null,code=null,skew=0,raiseOpen=false,raiseTo=0,sheet=null,sheetTab='ledger',retry=0,lastTurnKey='',wantName='',fxAllInAt=0,fxWinNo=0;
 const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 
 function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2800)}
 function send(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o));else toast('Reconnecting…')}
 function beep(){try{const a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator(),g=a.createGain();o.frequency.value=880;g.gain.value=.08;o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+.15)}catch(e){}if(navigator.vibrate)navigator.vibrate(120)}
+
+/* ---------- explosive FX ---------- */
+const fx=document.getElementById('fx'),fctx=fx.getContext('2d'),DPR=Math.min(2,window.devicePixelRatio||1);
+let P=[],fxRAF=0;
+function fxResize(){fx.width=innerWidth*DPR;fx.height=innerHeight*DPR;fx.style.width=innerWidth+'px';fx.style.height=innerHeight+'px'}
+fxResize();addEventListener('resize',fxResize);
+function fxLoop(){fctx.clearRect(0,0,fx.width,fx.height);for(const p of P){p.vy+=p.g;p.x+=p.vx;p.y+=p.vy;p.vx*=.99;p.life--;p.rot+=p.vr;const a=Math.max(0,Math.min(1,p.life/p.max));fctx.globalAlpha=a;fctx.save();fctx.translate(p.x*DPR,p.y*DPR);fctx.rotate(p.rot);if(p.shape==='coin'){fctx.fillStyle=p.c;fctx.beginPath();fctx.ellipse(0,0,p.r*DPR,p.r*DPR*.7,0,0,7);fctx.fill();fctx.fillStyle='rgba(255,255,255,.55)';fctx.beginPath();fctx.ellipse(-p.r*DPR*.3,-p.r*DPR*.2,p.r*DPR*.24,p.r*DPR*.16,0,0,7);fctx.fill()}else{fctx.fillStyle=p.c;fctx.fillRect(-p.r*DPR,-p.r*DPR,p.r*2*DPR,p.r*2*DPR)}fctx.restore()}fctx.globalAlpha=1;P=P.filter(p=>p.life>0&&p.y<innerHeight+80);fxRAF=P.length?requestAnimationFrame(fxLoop):0}
+function fxGo(){if(!fxRAF)fxRAF=requestAnimationFrame(fxLoop)}
+function burst(x,y,colors,n=36,spread=10){for(let i=0;i<n;i++){const a=Math.random()*7,sp=2+Math.random()*spread;P.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-3,g:.26,r:3+Math.random()*4,c:colors[i%colors.length],life:40+Math.random()*30,max:72,rot:Math.random()*7,vr:(Math.random()-.5)*.4,shape:Math.random()<.5?'coin':'sq'})}fxGo()}
+function rain(x,y,n=28){const C=['#f2c14e','#ffe08a','#e8a33a'];for(let i=0;i<n;i++)P.push({x:x+(Math.random()-.5)*70,y:-20-Math.random()*220,vx:(Math.random()-.5)*2,vy:3+Math.random()*4,g:.15,r:4+Math.random()*4,c:C[i%3],life:130,max:130,rot:Math.random()*7,vr:(Math.random()-.5)*.5,shape:'coin'});fxGo()}
+function shakeTable(){const el=document.querySelector('.tablewrap');if(el){el.classList.remove('shake');void el.offsetWidth;el.classList.add('shake')}if(navigator.vibrate)navigator.vibrate(60)}
+function flash(c){const f=document.getElementById('flash');f.style.setProperty('--fc',c);f.classList.remove('on');void f.offsetWidth;f.classList.add('on')}
+function seatXY(i){const w=document.querySelector('.tablewrap');if(!w)return null;const r=w.getBoundingClientRect();const base=(S.you&&S.you.seat>=0)?S.you.seat:0;const p=seatPos((i-base+10)%10);return{x:r.left+r.width*p.x/100,y:r.top+r.height*p.y/100}}
+function runFx(){const h=S.hand;
+ if(h&&h.lastAction&&/ALL IN/.test(h.lastAction.text)&&h.lastAction.at>fxAllInAt){fxAllInAt=h.lastAction.at;const xy=seatXY(h.lastAction.seat);if(xy){burst(xy.x,xy.y,['#e2483d','#f2c14e','#fff','#ff8a3d'],48,13);shakeTable();flash('#e2483d')}}
+ if(!h&&S.last&&S.last.no!==fxWinNo){fxWinNo=S.last.no;const ws=[];S.last.pots.forEach(p=>p.winners.forEach(w=>{const si=S.seats.findIndex(x=>x&&x.pid===w.pid);if(si>=0&&!ws.includes(si))ws.push(si)}));ws.forEach(si=>{const xy=seatXY(si);if(xy){rain(xy.x,xy.y,32);burst(xy.x,xy.y,['#f2c14e','#ffe08a','#fff'],42,11)}});if(ws.length){shakeTable();flash('#f2c14e')}}}
+
 
 /* ---------- connection ---------- */
 function connect(first){
@@ -141,7 +171,7 @@ function lobby(){
  S=null;code=null;
  const fromUrl=(location.pathname.match(/^\/t\/([A-Z0-9]+)/i)||[])[1]||'';
  const nm=store.get('bp_name')||'';
- app.innerHTML=`<div class="top"><div class="brand">Barkada <span>Poker</span></div></div>
+ app.innerHTML=`<div class="top"><div class="brand">foker su is <span>gal</span></div></div>
  <div class="lobby">
  <div class="hero"><h1>Poker night, barkada only.</h1><p>Texas Hold'em for up to 10 friends. Tracks every buy-in and tells you who owes who.</p>
  <div class="fan">${card('As','lg')}${card('Kh','lg')}</div></div>
@@ -152,14 +182,15 @@ function lobby(){
  <form class="form" id="cf"><h2>Host a new table</h2>
   <div><label for="cn">Your name</label><input id="cn" maxlength="16" value="${esc(nm)}" placeholder="Niel"></div>
   <div class="grid3"><div><label for="cmb">Min buy-in</label><input id="cmb" inputmode="numeric" value="500"></div><div><label for="csb">Small blind</label><input id="csb" inputmode="numeric" value="5"></div><div><label for="cbb">Big blind</label><input id="cbb" inputmode="numeric" value="10"></div></div>
-  <div><label for="cts">Time to act</label><select id="cts"><option value="20">20 seconds</option><option value="30" selected>30 seconds</option><option value="45">45 seconds</option><option value="60">60 seconds</option></select></div>
+  <div class="grid2"><div><label for="cts">Time to act</label><select id="cts"><option value="20">20 seconds</option><option value="30" selected>30 seconds</option><option value="45">45 seconds</option><option value="60">60 seconds</option></select></div><div><label for="ctb">Time bank</label><select id="ctb"><option value="0">Off</option><option value="20">20 seconds</option><option value="30" selected>30 seconds</option><option value="60">60 seconds</option></select></div></div>
+  <label class="chk"><input type="checkbox" id="cst" checked> Allow straddle (UTG posts 2× big blind)</label>
   <label class="chk"><input type="checkbox" id="caa"> Auto-approve buy-ins (otherwise you approve each one)</label>
   <button class="b raise full" type="submit">Create table</button>
   <div class="small">1 chip = ₱1. The app only tracks buy-ins and who owes who: settle up with each other through GCash or cash after the game.</div></form>
  </div>`;
  $('#jf').onsubmit=e=>{e.preventDefault();const c=$('#jc').value.trim().toUpperCase(),n=$('#jn').value.trim();if(c.length<5||!n)return toast('Enter the table code and your name');store.set('bp_name',n);code=c;connect(()=>({type:'join',code:c,name:n,token:store.get('bp_token_'+c)}))};
  $('#cf').onsubmit=e=>{e.preventDefault();const n=$('#cn').value.trim();if(!n)return toast('Enter your name');store.set('bp_name',n);
-  const st={minBuyIn:+$('#cmb').value,sb:+$('#csb').value,bb:+$('#cbb').value,turnSec:+$('#cts').value,autoApprove:$('#caa').checked};
+  const st={minBuyIn:+$('#cmb').value,sb:+$('#csb').value,bb:+$('#cbb').value,turnSec:+$('#cts').value,timeBankSec:+$('#ctb').value,allowStraddle:$('#cst').checked,autoApprove:$('#caa').checked};
   code='pending';connect(()=>({type:'create',name:n,settings:st}))};
  if(fromUrl&&store.get('bp_token_'+fromUrl.toUpperCase())){code=fromUrl.toUpperCase();connect(()=>({type:'join',code,token:store.get('bp_token_'+code)}))}
 }
@@ -188,7 +219,7 @@ function render(){
   else if(s.hasCards)cards=card(null,'sm')+card(null,'sm');
   const tag=s.allin?'All in':s.folded?'Folded':s.sittingOut?'Away':!s.connected?'Offline':s.leaving?'Leaving':lastRev[i]?esc(lastRev[i].hand):'';
   const la=h&&h.lastAction&&h.lastAction.seat===i&&Date.now()+skew-h.lastAction.at<2500?`<div class="act">${esc(h.lastAction.text)}</div>`:'';
-  seats+=`<div class="seat ${me?'me':''} ${turn?'turn':''} ${s.folded?'folded':''}" style="left:${p.x}%;top:${p.y}%">${la}<div class="cards">${cards}</div><div class="box" ${winSeats.has(i)?'style="border-color:var(--gold)"':''}><div class="nm">${s.host?'★ ':''}${esc(s.name)}</div><div class="st">${peso(s.stack)}</div>${tag?`<div class="tag">${tag}</div>`:''}${turn?'<div class="bar" id="tbar"></div>':''}</div></div>`;
+  seats+=`<div class="seat ${me?'me':''} ${turn?'turn':''} ${s.folded?'folded':''}" style="left:${p.x}%;top:${p.y}%">${la}<div class="cards">${cards}</div><div class="box" ${winSeats.has(i)?'style="border-color:var(--gold)"':''}>${s.straddle?'<div class="sbadge">S</div>':''}<div class="nm">${s.host?'★ ':''}${esc(s.name)}</div><div class="st">${peso(s.stack)}</div>${tag?`<div class="tag">${tag}</div>`:''}${turn&&h&&h.bankActive?'<div class="banktag">⏳ TIME BANK</div>':''}${turn?'<div class="bar" id="tbar"></div>':''}</div></div>`;
   const bx=50+(p.x-50)*.58,by=46+(p.y-46)*.55;
   if(s.bet>0)extras+=`<div class="bet" style="left:${bx}%;top:${by}%"><span class="chip"></span>${peso(s.bet)}</div>`;
   if(h&&h.dealer===i){const dx=50+(p.x-50)*.74+(p.x<50?4:-4),dy=46+(p.y-46)*.74;extras+=`<div class="btnD" style="left:${dx}%;top:${dy}%">D</div>`}
@@ -199,17 +230,19 @@ function render(){
  else{const seated=S.seats.filter(Boolean).filter(s=>s.stack>0).length;center=`<div class="banner">${S.paused?'Game paused by host':seated<2?'Waiting for players… share the code <b>'+S.code+'</b>':'Starting…'}</div>`}
  if(S.paused&&h)center+=`<div class="small">Pausing after this hand</div>`;
  const pendN=S.pending.length;
- app.innerHTML=`<div class="top"><div class="brand">Barkada <span>Poker</span></div><button class="code" id="share">${S.code} · Invite</button><button class="menu" id="menu" aria-label="Menu"><svg width="18" height="14" viewBox="0 0 18 14"><path d="M0 1h18M0 7h18M0 13h18" stroke="#f5f1e8" stroke-width="2"/></svg>${pendN?`<i>${pendN}</i>`:''}</button></div>
+ app.innerHTML=`<div class="top"><div class="brand">foker su is <span>gal</span></div><button class="code" id="share">${S.code} · Invite</button><button class="menu" id="menu" aria-label="Menu"><svg width="18" height="14" viewBox="0 0 18 14"><path d="M0 1h18M0 7h18M0 13h18" stroke="#f5f1e8" stroke-width="2"/></svg>${pendN?`<i>${pendN}</i>`:''}</button></div>
  <div class="tablewrap"><div class="felt"></div><div class="center">${center}</div>${seats}${extras}</div>
  <div class="dock">${dock()}</div>${sheet?sheetHTML():''}`;
  wire();
  // turn alert
  const key=h&&y.turn?h.no+'-'+h.street+'-'+h.toAct+'-'+h.currentBet:'';if(key&&key!==lastTurnKey)beep();lastTurnKey=key;
+ try{runFx()}catch(e){}
 }
 function dock(){
  const y=S.you,h=S.hand;
  if(y.seat<0)return `<div class="note">Tap an open seat to sit down. Min buy-in ${peso(S.settings.minBuyIn)} · Blinds ${peso(S.settings.sb)}/${peso(S.settings.bb)}</div>`;
- let mine=`<div class="mine">${y.cards?y.cards.map(c=>card(c,'lg')).join(''):''}<div class="info"><div class="hn">${esc(y.name)}${h?` · Hand #${h.no}`:''}</div><b>${peso(y.stack)}</b>${y.approvedPending?`<div class="small">+${peso(y.approvedPending)} after this hand</div>`:''}${y.pendingBuyIn?`<div class="small">Buy-in of ${peso(y.pendingBuyIn)} waiting for host</div>`:''}</div></div>`;
+ let mine=`<div class="mine">${y.cards?y.cards.map(c=>card(c,'lg')).join(''):''}<div class="info"><div class="hn">${esc(y.name)}${h?` · Hand #${h.no}`:''}</div><b>${peso(y.stack)}</b>${S.settings.timeBankSec?`<div class="bank">⏳ Time bank ${y.bank}s</div>`:''}${y.approvedPending?`<div class="small">+${peso(y.approvedPending)} after this hand</div>`:''}${y.pendingBuyIn?`<div class="small">Buy-in of ${peso(y.pendingBuyIn)} waiting for host</div>`:''}</div></div>`;
+ const strad=(S.settings.allowStraddle&&y.stack>0)?`<button class="strad ${y.straddleNext?'on':''}" id="strad">${y.straddleNext?'✓ ':''}Straddle next hand · ${peso(S.settings.bb*2)}</button>`:'';
  if(y.turn){
   const t=y.turn;
   if(raiseOpen&&t.canRaise){
@@ -223,11 +256,11 @@ function dock(){
  if(y.stack===0&&!y.approvedPending&&!y.pendingBuyIn)return mine+`<button class="b gold full" id="rebuy">Rebuy chips</button>`;
  if(y.sittingOut)return mine+`<button class="b call full" id="back">I'm back</button>`;
  const waiting=h&&!S.seats[y.seat]?.inHand?'You’re in from the next hand':h?'Waiting for your turn…':'';
- return mine+(waiting?`<div class="note">${waiting}</div>`:'');
+ return mine+strad+(waiting?`<div class="note">${waiting}</div>`:'');
 }
 let tick=null;
 function wire(){
- $('#share').onclick=async()=>{const url=location.origin+'/t/'+S.code;try{if(navigator.share){await navigator.share({title:'Barkada Poker',text:'Join my poker table, code '+S.code,url});return}await navigator.clipboard.writeText(url);toast('Invite link copied')}catch(e){toast('Table code: '+S.code)}};
+ $('#share').onclick=async()=>{const url=location.origin+'/t/'+S.code;try{if(navigator.share){await navigator.share({title:'foker su is gal',text:'Join my poker table, code '+S.code,url});return}await navigator.clipboard.writeText(url);toast('Invite link copied')}catch(e){toast('Table code: '+S.code)}};
  $('#menu').onclick=()=>{sheet='menu';if(S.pending.length&&S.you.host)sheetTab='host';render()};
  document.querySelectorAll('[data-sit]').forEach(b=>b.onclick=()=>buyinSheet(+b.dataset.sit));
  document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{send({type:'act',action:b.dataset.a});raiseOpen=false});
@@ -239,9 +272,10 @@ function wire(){
  if(!S.you.turn)raiseOpen=false;
  const rb=$('#rebuy');if(rb)rb.onclick=()=>buyinSheet(null);
  const bk=$('#back');if(bk)bk.onclick=()=>send({type:'sitout',on:false});
+ const st=$('#strad');if(st)st.onclick=()=>send({type:'straddle',on:!S.you.straddleNext});
  if(sheet)wireSheet();
  clearInterval(tick);
- if(S.hand&&S.hand.toAct>=0){const tot=(S.hand.turnEnds-(Date.now()+skew));const upd=()=>{const b=$('#tbar');if(!b)return;const left=S.hand.turnEnds-(Date.now()+skew);b.style.transform=`scaleX(${Math.max(0,Math.min(1,left/(S.settings.turnSec*1000)))})`;b.style.background=left<8000?'#e2483d':'#f2c14e'};upd();tick=setInterval(upd,250)}
+ if(S.hand&&S.hand.toAct>=0){const upd=()=>{const b=$('#tbar');if(!b)return;const bank=S.hand.bankActive;const denom=(bank?(S.settings.timeBankSec||30):S.settings.turnSec)*1000;const left=S.hand.turnEnds-(Date.now()+skew);b.style.transform=`scaleX(${Math.max(0,Math.min(1,left/denom))})`;b.classList.toggle('bank',!!bank);if(!bank)b.style.background=left<8000?'#e2483d':'#f2c14e'};upd();tick=setInterval(upd,200)}
 }
 function buyinSheet(seat){
  const first=!S.you.totalBuyIn,min=first?S.settings.minBuyIn:Math.ceil(S.settings.minBuyIn/2);
@@ -272,7 +306,8 @@ function sheetHTML(){
  if(sheetTab==='host')body=`<h3 style="margin:4px 0 6px;font-size:16px">Buy-in requests</h3>${S.pending.map(p=>`<div class="row"><div class="f"><b>${esc(p.name)}</b><div class="small">wants ${peso(p.amount)}</div></div><button class="b call" style="min-height:40px;padding:0 14px" data-ap="${p.pid}">Approve</button><button class="b fold" style="min-height:40px;padding:0 12px" data-dn="${p.pid}">No</button></div>`).join('')||'<div class="small">None right now.</div>'}
   <h3 style="margin:18px 0 6px;font-size:16px">Table settings</h3>
   <form id="hs" style="display:flex;flex-direction:column;gap:10px"><div class="grid3"><div><label for="hmb">Min buy-in</label><input id="hmb" inputmode="numeric" value="${S.settings.minBuyIn}"></div><div><label for="hsb">Small blind</label><input id="hsb" inputmode="numeric" value="${S.settings.sb}"></div><div><label for="hbb">Big blind</label><input id="hbb" inputmode="numeric" value="${S.settings.bb}"></div></div>
-  <div><label for="hts">Time to act (seconds)</label><input id="hts" inputmode="numeric" value="${S.settings.turnSec}"></div>
+  <div class="grid2"><div><label for="hts">Time to act (seconds)</label><input id="hts" inputmode="numeric" value="${S.settings.turnSec}"></div><div><label for="htb">Time bank (seconds)</label><input id="htb" inputmode="numeric" value="${S.settings.timeBankSec}"></div></div>
+  <label class="chk"><input type="checkbox" id="hst" ${S.settings.allowStraddle?'checked':''}> Allow straddle (UTG posts 2× big blind)</label>
   <label class="chk"><input type="checkbox" id="haa" ${S.settings.autoApprove?'checked':''}> Auto-approve buy-ins</label><button class="b full" type="submit">Save settings</button></form>
   <h3 style="margin:18px 0 6px;font-size:16px">Players</h3>${S.seats.filter(Boolean).filter(s=>!s.host).map(s=>`<div class="row"><div class="f">${esc(s.name)} <span class="small">${peso(s.stack)}</span></div><button class="b fold" style="min-height:38px;padding:0 12px" data-kick="${s.pid}">Remove</button></div>`).join('')||'<div class="small">No other players seated.</div>'}
   <div style="display:flex;flex-direction:column;gap:8px;margin-top:16px"><button class="b full" id="hpause">${S.paused?'Resume game':'Pause after this hand'}</button><button class="b raise full" id="hend">End session & settle up</button></div>`;
@@ -289,17 +324,17 @@ function wireSheet(){
  document.querySelectorAll('[data-ap]').forEach(b=>b.onclick=()=>send({type:'approve',pid:b.dataset.ap}));
  document.querySelectorAll('[data-dn]').forEach(b=>b.onclick=()=>send({type:'deny',pid:b.dataset.dn}));
  document.querySelectorAll('[data-kick]').forEach(b=>{let arm=0;b.onclick=()=>{if(Date.now()-arm<3000)send({type:'kick',pid:b.dataset.kick});else{arm=Date.now();b.textContent='Sure?'}}});
- const hs=$('#hs');if(hs)hs.onsubmit=e=>{e.preventDefault();send({type:'settings',minBuyIn:+$('#hmb').value,sb:+$('#hsb').value,bb:+$('#hbb').value,turnSec:+$('#hts').value,autoApprove:$('#haa').checked});toast('Saved. Applies from the next hand.')};
+ const hs=$('#hs');if(hs)hs.onsubmit=e=>{e.preventDefault();send({type:'settings',minBuyIn:+$('#hmb').value,sb:+$('#hsb').value,bb:+$('#hbb').value,turnSec:+$('#hts').value,timeBankSec:+$('#htb').value,allowStraddle:$('#hst').checked,autoApprove:$('#haa').checked});toast('Saved. Applies from the next hand.')};
  on('#hpause',()=>send({type:'pause',on:!S.paused}));
  let endArm=0;on('#hend',e=>{if(Date.now()-endArm<3000)send({type:'end'});else{endArm=Date.now();e.target.textContent='Tap again to end the session'}});
 }
 function endScreen(){
- const txt='Barkada Poker '+S.code+' results\n'+S.results.map(r=>`${r.name}: ${r.net>0?'+':''}${r.net}`).join('\n')+'\n\nWho owes who:\n'+(S.settlement.map(o=>`${o.from} → ${o.to}: ₱${o.amount}`).join('\n')||'Nobody');
- app.innerHTML=`<div class="top"><div class="brand">Barkada <span>Poker</span></div><span class="code">${S.code}</span></div>
+ const txt='foker su is gal '+S.code+' results\n'+S.results.map(r=>`${r.name}: ${r.net>0?'+':''}${r.net}`).join('\n')+'\n\nWho owes who:\n'+(S.settlement.map(o=>`${o.from} → ${o.to}: ₱${o.amount}`).join('\n')||'Nobody');
+ app.innerHTML=`<div class="top"><div class="brand">foker su is <span>gal</span></div><span class="code">${S.code}</span></div>
  <div class="endscr"><div class="small">Session over</div><h1>Who owes who</h1>${owesHTML(S.settlement)}
  <h3 style="margin:22px 0 4px">Final standings</h3>${resultsHTML()}
  <div style="display:flex;flex-direction:column;gap:8px;margin-top:18px"><button class="b gold full" id="cp">Copy results for the group chat</button><button class="b full" id="nw">New game</button></div>
- <div class="small" style="margin-top:12px">Settle up with each other through GCash or cash. Barkada Poker doesn't handle money.</div></div>`;
+ <div class="small" style="margin-top:12px">Settle up with each other through GCash or cash. foker su is gal doesn't handle money.</div></div>`;
  $('#cp').onclick=async()=>{try{await navigator.clipboard.writeText(txt);toast('Copied! Paste it in your group chat')}catch(e){toast('Could not copy')}};
  $('#nw').onclick=()=>{code=null;if(ws){ws.onclose=null;ws.close()}history.replaceState(null,'','/');lobby()};
 }

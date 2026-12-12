@@ -69,6 +69,9 @@ function createTable(settings) {
       bb: clampInt(settings.bb, 1, 1e6, 10),
       turnSec: clampInt(settings.turnSec, 10, 120, 30),
       autoApprove: !!settings.autoApprove,
+      allowStraddle: settings.allowStraddle === undefined ? true : !!settings.allowStraddle,
+      timeBankSec: clampInt(settings.timeBankSec, 0, 120, 30),
+      bankRefillSec: 4,
     },
     seats: Array(MAX_SEATS).fill(null),
     players: new Map(), // pid -> player
@@ -116,16 +119,33 @@ function startHand(t) {
   const h = {
     no: ++t.handNo, deck, board: [], hole: {}, inHand: [...inSet], folded: new Set(), allin: new Set(),
     contrib: {}, roundBet: {}, currentBet: 0, minRaise: t.settings.bb, acted: new Set(), street: 'preflop',
-    sbSeat, bbSeat, toAct: -1, turnEnds: 0, showdown: null,
+    sbSeat, bbSeat, straddleSeat: -1, toAct: -1, turnEnds: 0, showdown: null,
   };
   for (const pid of h.inHand) { h.contrib[pid] = 0; h.roundBet[pid] = 0; h.hole[pid] = [deck.pop(), deck.pop()]; }
+  // refill time banks a little each hand, up to the max
+  const bankMax = t.settings.timeBankSec * 1000;
+  for (const p of t.players.values()) p.bank = Math.min(bankMax, (p.bank || 0) + t.settings.bankRefillSec * 1000);
   t.hand = h; t.lastResult = null;
   post(t, t.seats[sbSeat], t.settings.sb);
   post(t, t.seats[bbSeat], t.settings.bb);
   h.currentBet = Math.max(h.roundBet[t.seats[sbSeat]], h.roundBet[t.seats[bbSeat]]);
   h.minRaise = t.settings.bb;
+  // live straddle: UTG player (left of BB) may post 2x BB before cards are acted on
+  let afterBlinds = bbSeat;
+  if (t.settings.allowStraddle && !headsUp) {
+    const utg = nextSeat(t, bbSeat, pid => inSet.has(pid));
+    if (utg >= 0 && t.players.get(t.seats[utg]).straddleNext && t.players.get(t.seats[utg]).stack > 0) {
+      const strdPid = t.seats[utg];
+      post(t, strdPid, t.settings.bb * 2);
+      h.straddleSeat = utg;
+      h.currentBet = Math.max(h.currentBet, h.roundBet[strdPid]);
+      h.minRaise = t.settings.bb;
+      afterBlinds = utg; // action starts left of the straddle; straddler acts last with option
+      addLog(t, `${t.players.get(strdPid).name} straddled ₱${t.settings.bb * 2}`);
+    }
+  }
   addLog(t, `Hand #${h.no} started`);
-  h.toAct = firstToAct(t, bbSeat);
+  h.toAct = firstToAct(t, afterBlinds);
   advanceIfNeeded(t);
 }
 function post(t, pid, amt) {
@@ -236,20 +256,33 @@ function startTurnTimer(t) {
   const h = t.hand; if (!h || h.toAct < 0) return;
   const pid = t.seats[h.toAct], p = t.players.get(pid);
   const secs = p.connected ? t.settings.turnSec : 5;
+  h.bankActive = false; h.turnStart = now();
   h.turnEnds = now() + secs * 1000;
-  t.timers.turn = setTimeout(() => {
-    if (!t.hand || t.seats[t.hand.toAct] !== pid) return;
-    const toCall = h.currentBet - h.roundBet[pid];
-    act(t, pid, { type: toCall > 0 ? 'fold' : 'check' }, true);
-    p.timeouts = (p.timeouts || 0) + 1;
-    if (p.timeouts >= 2) { p.sittingOut = true; addLog(t, `${p.name} is sitting out (timed out)`); broadcast(t); }
-  }, secs * 1000);
+  t.timers.turn = setTimeout(() => timerFired(t, pid, false), secs * 1000);
+}
+function timerFired(t, pid, bankPhase) {
+  const h = t.hand; if (!h || t.seats[h.toAct] !== pid) return;
+  const p = t.players.get(pid);
+  // after the normal clock runs out, dip into the player's time bank if they have one and are connected
+  if (!bankPhase && p.connected && (p.bank || 0) > 0) {
+    h.bankActive = true; h.bankStart = now();
+    h.turnEnds = now() + p.bank;
+    broadcast(t);
+    t.timers.turn = setTimeout(() => timerFired(t, pid, true), p.bank);
+    return;
+  }
+  if (bankPhase) p.bank = 0; // used it all up
+  const toCall = h.currentBet - h.roundBet[pid];
+  act(t, pid, { type: toCall > 0 ? 'fold' : 'check' }, true);
+  p.timeouts = (p.timeouts || 0) + 1;
+  if (p.timeouts >= 2) { p.sittingOut = true; addLog(t, `${p.name} is sitting out (timed out)`); broadcast(t); }
 }
 function act(t, pid, a, auto = false) {
   const h = t.hand;
   if (!h || t.seats[h.toAct] !== pid || !canAct(t, pid)) return 'Not your turn';
   const p = t.players.get(pid);
   if (!auto) p.timeouts = 0;
+  if (!auto && h.bankActive) { p.bank = Math.max(0, (p.bank || 0) - (now() - h.bankStart)); h.bankActive = false; }
   const toCall = h.currentBet - h.roundBet[pid];
   const putIn = n => { p.stack -= n; h.roundBet[pid] += n; h.contrib[pid] += n; if (p.stack === 0) h.allin.add(pid); };
   switch (a.type) {
@@ -343,17 +376,18 @@ function viewFor(t, me) {
       i, pid, name: p.name, stack: p.stack, connected: p.connected, sittingOut: p.sittingOut, host: pid === t.hostId,
       inHand: !!(h && h.inHand.includes(pid)), folded: !!(h && h.folded.has(pid)), allin: !!(h && h.allin.has(pid)),
       bet: h ? h.roundBet[pid] || 0 : 0, hasCards: !!(h && h.inHand.includes(pid) && !h.folded.has(pid)),
-      pending: p.approvedPending, leaving: p.leaveAfterHand,
+      pending: p.approvedPending, leaving: p.leaveAfterHand, bank: Math.round((p.bank || 0) / 1000),
+      straddle: !!(h && h.straddleSeat === i),
     };
   });
   let hand = null, you = null;
   if (h) {
     const pot = Object.values(h.contrib).reduce((a, b) => a + b, 0);
-    hand = { no: h.no, board: h.board, street: h.street, pot, toAct: h.toAct, turnEnds: h.turnEnds, dealer: t.dealer, sb: h.sbSeat, bb: h.bbSeat, currentBet: h.currentBet, lastAction: h.lastAction ? { ...h.lastAction, seat: seatOf(t, h.lastAction.pid) } : null };
+    hand = { no: h.no, board: h.board, street: h.street, pot, toAct: h.toAct, turnEnds: h.turnEnds, bankActive: !!h.bankActive, dealer: t.dealer, sb: h.sbSeat, bb: h.bbSeat, straddleSeat: h.straddleSeat, currentBet: h.currentBet, lastAction: h.lastAction ? { ...h.lastAction, seat: seatOf(t, h.lastAction.pid) } : null };
   }
   if (me) {
     const p = t.players.get(me);
-    you = { pid: me, name: p.name, seat: seatOf(t, me), host: me === t.hostId, stack: p.stack, totalBuyIn: p.totalBuyIn, pendingBuyIn: p.pendingBuyIn, approvedPending: p.approvedPending, sittingOut: p.sittingOut, leaving: p.leaveAfterHand };
+    you = { pid: me, name: p.name, seat: seatOf(t, me), host: me === t.hostId, stack: p.stack, totalBuyIn: p.totalBuyIn, pendingBuyIn: p.pendingBuyIn, approvedPending: p.approvedPending, sittingOut: p.sittingOut, leaving: p.leaveAfterHand, bank: Math.round((p.bank || 0) / 1000), straddleNext: !!p.straddleNext };
     if (h && h.hole[me]) you.cards = h.hole[me];
     if (h && t.seats[h.toAct] === me && canAct(t, me)) {
       const toCall = h.currentBet - h.roundBet[me];
@@ -436,6 +470,7 @@ wss.on('connection', ws => {
       case 'buyin': if (seatOf(t, p.pid) < 0) { e = 'Take a seat first'; break; } e = requestBuyIn(t, p, m.amount); break;
       case 'act': e = act(t, p.pid, { type: m.action, amount: m.amount }); break;
       case 'sitout': p.sittingOut = !!m.on; if (!m.on) p.timeouts = 0; broadcast(t); if (!t.hand) startHand(t); break;
+      case 'straddle': p.straddleNext = !!m.on; broadcast(t); break;
       case 'leave': {
         const s = seatOf(t, p.pid); if (s < 0) break;
         if (t.hand && t.hand.inHand.includes(p.pid)) {
@@ -452,6 +487,8 @@ wss.on('connection', ws => {
       case 'settings': if (!isHost) break;
         t.settings.sb = clampInt(m.sb, 1, 1e6, t.settings.sb); t.settings.bb = Math.max(t.settings.sb, clampInt(m.bb, 1, 1e6, t.settings.bb));
         t.settings.minBuyIn = clampInt(m.minBuyIn, 20, 1e7, t.settings.minBuyIn); t.settings.turnSec = clampInt(m.turnSec, 10, 120, t.settings.turnSec);
+        if (m.timeBankSec !== undefined) t.settings.timeBankSec = clampInt(m.timeBankSec, 0, 120, t.settings.timeBankSec);
+        if (m.allowStraddle !== undefined) t.settings.allowStraddle = !!m.allowStraddle;
         t.settings.autoApprove = !!m.autoApprove; addLog(t, `Blinds now ₱${t.settings.sb}/₱${t.settings.bb} (from next hand)`); broadcast(t); break;
       case 'kick': if (!isHost) break; { const q = t.players.get(m.pid); if (q && q.pid !== t.hostId) { if (t.hand && t.hand.inHand.includes(q.pid)) { q.leaveAfterHand = true; if (canAct(t, q.pid)) { if (t.seats[t.hand.toAct] === q.pid) act(t, q.pid, { type: 'fold' }); else { t.hand.folded.add(q.pid); advanceIfNeeded(t); } } } else doCashOut(t, q); broadcast(t); } } break;
       case 'end': if (!isHost) break;
@@ -467,7 +504,7 @@ wss.on('connection', ws => {
   });
 });
 function newPlayer(t, name) {
-  const p = { pid: rid(6), token: rid(16), name: cleanName(name), stack: 0, totalBuyIn: 0, pendingBuyIn: 0, approvedPending: 0, cashedOut: null, sittingOut: false, connected: true, sockets: new Set(), timeouts: 0, seated: false };
+  const p = { pid: rid(6), token: rid(16), name: cleanName(name), stack: 0, totalBuyIn: 0, pendingBuyIn: 0, approvedPending: 0, cashedOut: null, sittingOut: false, connected: true, sockets: new Set(), timeouts: 0, seated: false, bank: t.settings.timeBankSec * 1000, straddleNext: false };
   t.players.set(p.pid, p); return p;
 }
 setInterval(() => { // keep connections alive; drop idle tables after 12h
